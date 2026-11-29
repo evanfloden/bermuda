@@ -72,7 +72,7 @@ from .const import (
     MOVEMENT_STATE_SETTLING,
     MOVEMENT_STATE_STATIONARY,
 )
-from .util import is_mac_address, mac_math_offset, normalize_address, normalize_mac
+from .util import devices_for_connections, is_mac_address, mac_math_offset, normalize_address, normalize_mac
 
 if TYPE_CHECKING:
     from bleak.backends.scanner import AdvertisementData
@@ -443,13 +443,14 @@ class BermudaDevice:
 
                 maclist.add(altmac_norm)
 
-        # Requires 2025.3
-        # Note: get_entries() is a generator that yields the same DeviceEntry
-        # once for EACH matching connection. Since connlist contains many variants
-        # (offsets x formats x cases), we must deduplicate by device entry ID.
+        # Every device with any of these connections. Connections are no longer unique
+        # across config entries, so ESPHome's, UniFi's and the Bluetooth integration's
+        # devices for one MAC can all come back; the classification below picks.
+        # connlist holds many variants (offsets x formats x cases): the helper returns
+        # each device once, and the dedup by device entry ID stays as a guard.
         devreg_seen_ids: set[str] = set()
         devreg_stringlist = ""  # for debug logging
-        for devreg_device in self._coordinator.dr.devices.get_entries(None, connections=connlist):
+        for devreg_device in devices_for_connections(self._coordinator.dr, connlist):
             if devreg_device.id in devreg_seen_ids:
                 continue
             devreg_seen_ids.add(devreg_device.id)
