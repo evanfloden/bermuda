@@ -22,7 +22,7 @@ from .const import (
     DOMAIN_GOOGLEFINDMY,
     DOMAIN_PRIVATE_BLE_DEVICE,
 )
-from .util import is_mac_address, mac_math_offset, normalize_mac
+from .util import devices_for_connections, is_mac_address, mac_math_offset, normalize_mac
 
 if TYPE_CHECKING:
     from . import BermudaConfigEntry
@@ -118,6 +118,35 @@ class BermudaEntity(CoordinatorEntity):
                 self.dr.async_update_device(self.device_entry.id, name=self._device.name)
         self.async_write_ha_state()
 
+    def _device_for_connection(
+        self,
+        connection: tuple[str, str],
+        *,
+        skip_bluetooth: bool = False,
+    ) -> dr.DeviceEntry | None:
+        """
+        Pick the device registry entry for one connection.
+
+        Several devices can share a connection now (one per config entry), where
+        ``async_get_device`` used to return a single one. With skip_bluetooth, devices
+        that have a "bluetooth" connection are not candidates (a BT device with a
+        polluted "mac" entry is not the ESPHome/Shelly device). Of the rest, prefer a
+        device with identifiers, then one that is not Bermuda's own, then registry order.
+        """
+        candidates = [
+            device
+            for device in devices_for_connections(self.dr, {connection})
+            if not (skip_bluetooth and any(conn[0] == "bluetooth" for conn in device.connections))
+        ]
+        return min(
+            candidates,
+            key=lambda device: (
+                not device.identifiers,
+                any(len(ident) == 2 and ident[0] == DOMAIN for ident in device.identifiers),
+            ),
+            default=None,
+        )
+
     @property
     def unique_id(self) -> str | None:
         """Return a unique ID to use for this entity."""
@@ -153,12 +182,11 @@ class BermudaEntity(CoordinatorEntity):
 
             # Priority 1: ESPHome/Shelly via WiFi MAC connection
             if self._device.address_wifi_mac:
-                candidate = self.dr.async_get_device(
-                    connections={(dr.CONNECTION_NETWORK_MAC, normalize_mac(self._device.address_wifi_mac))}
+                # Skip BT devices with a polluted "mac" connection
+                congealment_device = self._device_for_connection(
+                    (dr.CONNECTION_NETWORK_MAC, normalize_mac(self._device.address_wifi_mac)),
+                    skip_bluetooth=True,
                 )
-                # Verify it's NOT a BT device with a polluted "mac" connection
-                if candidate is not None and not any(c[0] == "bluetooth" for c in candidate.connections):
-                    congealment_device = candidate
 
             # Priority 2: MAC-offset search for ESPHome/Shelly device.
             # Handles cases where scanner resolution failed (ESPHome not yet
@@ -177,12 +205,11 @@ class BermudaEntity(CoordinatorEntity):
                         alt_mac_norm = normalize_mac(alt_mac)
                     except ValueError:
                         continue
-                    candidate = self.dr.async_get_device(connections={(dr.CONNECTION_NETWORK_MAC, alt_mac_norm)})
-                    if (
-                        candidate is not None
-                        and candidate.identifiers
-                        and not any(c[0] == "bluetooth" for c in candidate.connections)
-                    ):
+                    candidate = self._device_for_connection(
+                        (dr.CONNECTION_NETWORK_MAC, alt_mac_norm),
+                        skip_bluetooth=True,
+                    )
+                    if candidate is not None and candidate.identifiers:
                         congealment_device = candidate
                         break
 
@@ -308,7 +335,7 @@ class BermudaEntity(CoordinatorEntity):
             # Priority 1: BLE MAC (works for merged and unmerged devices)
             ble_mac = source_dev.address_ble_mac or source_dev.address
             try:
-                candidate = self.dr.async_get_device(connections={(dr.CONNECTION_BLUETOOTH, normalize_mac(ble_mac))})
+                candidate = self._device_for_connection((dr.CONNECTION_BLUETOOTH, normalize_mac(ble_mac)))
             except ValueError:
                 candidate = None
             if candidate is not None and candidate.identifiers:
@@ -317,8 +344,8 @@ class BermudaEntity(CoordinatorEntity):
             # Priority 2: WiFi MAC
             if source_dev.address_wifi_mac:
                 try:
-                    candidate = self.dr.async_get_device(
-                        connections={(dr.CONNECTION_NETWORK_MAC, normalize_mac(source_dev.address_wifi_mac))}
+                    candidate = self._device_for_connection(
+                        (dr.CONNECTION_NETWORK_MAC, normalize_mac(source_dev.address_wifi_mac))
                     )
                 except ValueError:
                     candidate = None

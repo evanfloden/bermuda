@@ -575,7 +575,12 @@ class BermudaDataUpdateCoordinator(DataUpdateCoordinator[Any]):
         updated = 0
         registry = self.dr
 
-        for device in list(registry.devices.values()):
+        if self.config_entry is None:
+            return
+
+        # Only Bermuda's own devices: iterating registry.devices as a mapping goes away in
+        # HA 2027.9, and the identifier check below skips everything else anyway.
+        for device in dr.async_entries_for_config_entry(registry, self.config_entry.entry_id):
             # Defensive check: some devices may have malformed identifiers with only 1 element
             # instead of the expected 2-tuple (domain, identifier). Skip those to avoid ValueError.
             if not any(len(ident) == 2 and ident[0] == DOMAIN for ident in device.identifiers):
@@ -818,7 +823,9 @@ class BermudaDataUpdateCoordinator(DataUpdateCoordinator[Any]):
         if self.config_entry is None:
             return
 
-        for device_entry in list(self.dr.devices.values()):
+        # Only Bermuda's own devices (registry.devices as a mapping goes away in HA 2027.9).
+        # The list is a copy, so removing devices while looping is safe.
+        for device_entry in dr.async_entries_for_config_entry(self.dr, self.config_entry.entry_id):
             # Only consider devices that belong to Bermuda
             if not any(len(ident) == 2 and ident[0] == DOMAIN for ident in device_entry.identifiers):
                 continue

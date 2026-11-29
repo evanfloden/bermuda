@@ -10,11 +10,16 @@ from __future__ import annotations
 import math
 import re
 from functools import lru_cache
-from typing import Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.helpers.device_registry import format_mac
 
 from .const import MIN_DISTANCE, PATH_LOSS_EXPONENT_NEAR, TWO_SLOPE_BREAKPOINT_METRES
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from homeassistant.helpers.device_registry import DeviceEntry, DeviceRegistry
 
 MAC_PAIR_PATTERN: Final = re.compile(r"^[0-9A-Fa-f]{2}([:\-_][0-9A-Fa-f]{2}){5}$")
 MAC_DOTTED_PATTERN: Final = re.compile(r"^[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}$")
@@ -240,3 +245,27 @@ def clean_charbuf(instring: str | None) -> str:
     if instring is not None:
         return instring.strip(" \t\r\n\x00").split("\0")[0]
     return ""
+
+
+def devices_for_connections(registry: DeviceRegistry, connections: set[tuple[str, str]]) -> list[DeviceEntry]:
+    """
+    Return every device registry entry that has any of the connections, once each.
+
+    Current Home Assistant keeps a connection unique only within one config entry, so
+    several devices (ESPHome's, UniFi's, Bermuda's own) can share a MAC.
+    ``async_get_device`` picked one of them and is removed in HA 2027.8;
+    ``registry.devices.get_entries`` goes in 2027.9. ``async_get_devices`` replaces
+    both. Older HA (2026.2, which CI runs on Python 3.13) has neither change, so fall
+    back to the container lookup there. Callers filter the candidates.
+    """
+    found: Iterable[DeviceEntry]
+    get_devices: Any = getattr(registry, "async_get_devices", None)
+    if get_devices is not None:
+        found = get_devices(connections=connections)
+    else:
+        found = registry.devices.get_entries(None, connections=connections)
+    # The old container yields a device once per matching connection.
+    unique: dict[str, DeviceEntry] = {}
+    for device in found:
+        unique.setdefault(device.id, device)
+    return list(unique.values())

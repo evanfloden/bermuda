@@ -20,6 +20,16 @@ from custom_components.bermuda.const import (
 from custom_components.bermuda.entity import BermudaEntity, BermudaGlobalEntity
 
 
+def _as_device_list(get_one):
+    """Serve a one-device lookup as async_get_devices' list (several devices can share a connection)."""
+
+    def get_devices(identifiers=None, connections=None, config_entry_id=None):
+        device = get_one(connections=connections, identifiers=identifiers)
+        return [device] if device is not None else []
+
+    return get_devices
+
+
 class TestBermudaEntityInit:
     """Tests for BermudaEntity initialization."""
 
@@ -169,7 +179,7 @@ class TestBermudaEntityDeviceInfo:
 
         mock_dr = MagicMock()
         mock_dr.async_get.return_value = None
-        mock_dr.async_get_device.return_value = None
+        mock_dr.async_get_devices.return_value = []
 
         entity = object.__new__(BermudaEntity)
         entity._device = mock_device
@@ -283,7 +293,7 @@ class TestBermudaEntityDeviceInfo:
         mock_esphome_entry = MagicMock()
         mock_esphome_entry.identifiers = {("esphome", "atoms3-bt-5")}
         mock_esphome_entry.connections = frozenset({("mac", "48:27:e2:e3:f2:da")})
-        entity.dr.async_get_device.return_value = mock_esphome_entry
+        entity.dr.async_get_devices.return_value = [mock_esphome_entry]
 
         device_info = entity.device_info
 
@@ -303,7 +313,7 @@ class TestBermudaEntityDeviceInfo:
         )
 
         # MAC offset search returns None (no device found)
-        entity.dr.async_get_device.return_value = None
+        entity.dr.async_get_devices.return_value = []
 
         # entry_id lookup returns ESPHome device
         mock_entry = MagicMock()
@@ -328,7 +338,7 @@ class TestBermudaEntityDeviceInfo:
         )
 
         # WiFi MAC lookup AND MAC offset search both return None
-        entity.dr.async_get_device.return_value = None
+        entity.dr.async_get_devices.return_value = []
 
         # Fall back to entry_id (Priority 3)
         mock_bt_entry = MagicMock()
@@ -353,7 +363,7 @@ class TestBermudaEntityDeviceInfo:
         )
 
         # Both lookups return None
-        entity.dr.async_get_device.return_value = None
+        entity.dr.async_get_devices.return_value = []
         entity.dr.async_get.return_value = None
 
         device_info = entity.device_info
@@ -372,7 +382,7 @@ class TestBermudaEntityDeviceInfo:
             entry_id="entry_with_no_identifiers",
         )
 
-        entity.dr.async_get_device.return_value = None
+        entity.dr.async_get_devices.return_value = []
 
         mock_entry = MagicMock()
         mock_entry.identifiers = set()  # Empty identifiers
@@ -398,7 +408,7 @@ class TestBermudaEntityDeviceInfo:
         mock_entry = MagicMock()
         mock_entry.identifiers = {("esphome", "atoms3-bt-5")}
         mock_entry.connections = frozenset({("mac", "48:27:e2:e3:f2:da")})
-        entity.dr.async_get_device.return_value = mock_entry
+        entity.dr.async_get_devices.return_value = [mock_entry]
 
         device_info = entity.device_info
 
@@ -421,7 +431,7 @@ class TestBermudaEntityDeviceInfo:
             ("esphome", "atoms3-bt-5-bluetooth"),
         }
         mock_entry.connections = frozenset({("mac", "48:27:e2:e3:f2:da")})
-        entity.dr.async_get_device.return_value = mock_entry
+        entity.dr.async_get_devices.return_value = [mock_entry]
 
         device_info = entity.device_info
 
@@ -442,12 +452,12 @@ class TestBermudaEntityDeviceInfo:
         mock_entry = MagicMock()
         mock_entry.identifiers = {("esphome", "test")}
         mock_entry.connections = frozenset({("mac", "48:27:e2:e3:f2:da")})
-        entity.dr.async_get_device.return_value = mock_entry
+        entity.dr.async_get_devices.return_value = [mock_entry]
 
         entity.device_info
 
         # Verify the MAC was normalized (lowercase, colon-delimited)
-        call_args = entity.dr.async_get_device.call_args
+        call_args = entity.dr.async_get_devices.call_args
         connections = call_args.kwargs.get("connections") or call_args[1].get("connections")
         assert connections is not None
         for conn_type, mac in connections:
@@ -483,7 +493,7 @@ class TestBermudaEntityDeviceInfo:
                         return mock_esphome_entry
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         device_info = entity.device_info
 
@@ -514,7 +524,7 @@ class TestBermudaEntityDeviceInfo:
                         return mock_esphome_entry
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         device_info = entity.device_info
 
@@ -556,7 +566,7 @@ class TestBermudaEntityDeviceInfo:
                             return mock_good
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         device_info = entity.device_info
 
@@ -586,7 +596,7 @@ class TestBermudaEntityDeviceInfo:
                         return mock_esphome_entry
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         device_info = entity.device_info
 
@@ -609,7 +619,7 @@ class TestBermudaEntityDeviceInfo:
         )
 
         # All lookups fail
-        entity.dr.async_get_device.return_value = None
+        entity.dr.async_get_devices.return_value = []
         entity.dr.async_get.return_value = None
 
         device_info = entity.device_info
@@ -633,7 +643,7 @@ class TestBermudaEntityDeviceInfo:
         )
 
         # WiFi MAC lookup fails (device not in registry yet)
-        entity.dr.async_get_device.return_value = None
+        entity.dr.async_get_devices.return_value = []
         entity.dr.async_get.return_value = None
 
         device_info = entity.device_info
@@ -681,7 +691,7 @@ class TestScannerPollutionFix:
 
         mock_dr = MagicMock()
         mock_dr.async_get.return_value = None
-        mock_dr.async_get_device.return_value = None
+        mock_dr.async_get_devices.return_value = []
 
         entity = object.__new__(BermudaEntity)
         entity._device = mock_device
@@ -712,7 +722,7 @@ class TestScannerPollutionFix:
             }
         )
 
-        entity.dr.async_get_device.return_value = mock_polluted_bt
+        entity.dr.async_get_devices.return_value = [mock_polluted_bt]
 
         device_info = entity.device_info
 
@@ -756,7 +766,7 @@ class TestScannerPollutionFix:
                             return mock_esphome
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         device_info = entity.device_info
 
@@ -804,7 +814,7 @@ class TestScannerPollutionFix:
                             return mock_esphome
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         device_info = entity.device_info
 
@@ -842,7 +852,7 @@ class TestScannerPollutionFix:
                         return mock_polluted_bt
             return None
 
-        entity.dr.async_get_device.side_effect = mock_get_device
+        entity.dr.async_get_devices.side_effect = _as_device_list(mock_get_device)
 
         # entry_id returns BT device as last resort
         mock_entry = MagicMock()
@@ -855,6 +865,78 @@ class TestScannerPollutionFix:
         # Falls back to entry_id (the BT device is all we have)
         assert ("bluetooth", "48:27:e2:e3:f2:d8") in device_info["identifiers"]
         entity.dr.async_get.assert_called_with("bt_entry_id")
+
+
+class TestSharedConnections:
+    """Congealment when several devices share a connection.
+
+    Home Assistant keeps a connection unique only within one config entry now, so a
+    scanner's Wi-Fi MAC can belong to ESPHome's device, UniFi's client device and
+    Bermuda's own device at once. async_get_device (removed in HA 2027.8) returned
+    one of them; async_get_devices returns them all and Bermuda picks.
+    """
+
+    _create_entity = TestScannerPollutionFix._create_entity
+
+    @staticmethod
+    def _entry(identifiers: set, connections: set) -> MagicMock:
+        entry = MagicMock()
+        entry.identifiers = identifiers
+        entry.connections = frozenset(connections)
+        return entry
+
+    def test_p1_picks_esphome_over_bermuda_and_unifi(self) -> None:
+        """P1 skips Bermuda's own BT device and prefers a device with identifiers."""
+        entity = self._create_entity(address_wifi_mac="48:27:e2:e3:f2:da", address_ble_mac="48:27:e2:e3:f2:d8")
+        bermuda_own = self._entry(
+            {(DOMAIN, "48:27:e2:e3:f2:d8")},
+            {("bluetooth", "48:27:e2:e3:f2:d8"), ("mac", "48:27:e2:e3:f2:da")},
+        )
+        unifi_client = self._entry(set(), {("mac", "48:27:e2:e3:f2:da")})
+        esphome = self._entry({("esphome", "my-scanner")}, {("mac", "48:27:e2:e3:f2:da")})
+        entity.dr.async_get_devices.return_value = [bermuda_own, unifi_client, esphome]
+
+        device_info = entity.device_info
+
+        assert device_info is not None
+        assert device_info["identifiers"] == {("esphome", "my-scanner")}
+        entity.dr.async_get_devices.assert_any_call(connections={("mac", "48:27:e2:e3:f2:da")})
+        entity.dr.async_get_device.assert_not_called()
+
+    def test_p1_prefers_native_device_over_bermuda_identifiers(self) -> None:
+        """With identifiers on both, the native device wins over a Bermuda-identified one."""
+        entity = self._create_entity(address_wifi_mac="48:27:e2:e3:f2:da")
+        bermuda_split = self._entry({(DOMAIN, "48:27:e2:e3:f2:d8")}, {("mac", "48:27:e2:e3:f2:da")})
+        esphome = self._entry({("esphome", "my-scanner")}, {("mac", "48:27:e2:e3:f2:da")})
+        entity.dr.async_get_devices.return_value = [bermuda_split, esphome]
+
+        device_info = entity.device_info
+
+        assert device_info is not None
+        assert device_info["identifiers"] == {("esphome", "my-scanner")}
+
+    def test_only_identifierless_devices_fall_back_to_bermuda_device(self) -> None:
+        """ESPHome and UniFi devices without identifiers: the scanner keeps its Bermuda device.
+
+        This is the live Can Pera case (ESPHome registers by MAC only).
+        """
+        entity = self._create_entity(
+            entry_id="bt_entry_id",
+            address_wifi_mac="00:ec:2e:cc:0f:17",
+            address_ble_mac="00:ec:2e:cc:0f:17",
+        )
+        bermuda_own = self._entry(
+            {(DOMAIN, "test_unique_id")},
+            {("bluetooth", "00:ec:2e:cc:0f:17"), ("mac", "00:ec:2e:cc:0f:17")},
+        )
+        esphome = self._entry(set(), {("mac", "00:ec:2e:cc:0f:17")})
+        entity.dr.async_get_devices.return_value = [esphome, bermuda_own]
+
+        device_info = entity.device_info
+
+        assert device_info is not None
+        assert device_info["identifiers"] == {(DOMAIN, "test_unique_id")}
+        entity.dr.async_get.assert_not_called()  # P1 found a device, so no P3, as before
 
 
 class TestBermudaEntityDeviceStateAttributes:
@@ -1180,13 +1262,13 @@ class TestDualRoleDeviceInfo:
 
         mock_dr = MagicMock()
         mock_dr.async_get.return_value = None
-        mock_dr.async_get_device.return_value = None
+        mock_dr.async_get_devices.return_value = []
 
         # ESPHome device exists for congealment
         mock_esphome_entry = MagicMock()
         mock_esphome_entry.identifiers = {("esphome", "atoms3-bt-5")}
         mock_esphome_entry.connections = frozenset({("mac", "48:27:e2:e3:f2:da")})
-        mock_dr.async_get_device.return_value = mock_esphome_entry
+        mock_dr.async_get_devices.return_value = [mock_esphome_entry]
 
         entity = object.__new__(BermudaEntity)
         entity._device = mock_device
@@ -1290,15 +1372,20 @@ class TestCleanupEmptyBermudaDevices:
 
         coordinator = self._make_coordinator()
         empty_device = self._make_device_entry("dev1", {(DOMAIN, "aa:bb:cc:dd:ee:ff")})
-        coordinator.dr.devices.values.return_value = [empty_device]
+        bermuda_devices = patch(
+            "custom_components.bermuda.coordinator.dr.async_entries_for_config_entry",
+            return_value=[empty_device],
+        )
 
         # Device has zero entities
-        with patch(
-            "custom_components.bermuda.coordinator.er.async_entries_for_device",
-            return_value=[],
+        with (
+            bermuda_devices as entries_for_config_entry,
+            patch("custom_components.bermuda.coordinator.er.async_entries_for_device", return_value=[]),
         ):
             await BermudaDataUpdateCoordinator.async_cleanup_empty_bermuda_devices(coordinator)
 
+        # Only Bermuda's own devices are listed, not registry.devices as a mapping
+        entries_for_config_entry.assert_called_once_with(coordinator.dr, "test_entry_id")
         coordinator.dr.async_remove_device.assert_called_once_with("dev1")
 
     @pytest.mark.asyncio
@@ -1308,13 +1395,16 @@ class TestCleanupEmptyBermudaDevices:
 
         coordinator = self._make_coordinator()
         device_with_entities = self._make_device_entry("dev1", {(DOMAIN, "aa:bb:cc:dd:ee:ff")})
-        coordinator.dr.devices.values.return_value = [device_with_entities]
+        bermuda_devices = patch(
+            "custom_components.bermuda.coordinator.dr.async_entries_for_config_entry",
+            return_value=[device_with_entities],
+        )
 
         # Device has one entity
         mock_entity = MagicMock()
-        with patch(
-            "custom_components.bermuda.coordinator.er.async_entries_for_device",
-            return_value=[mock_entity],
+        with (
+            bermuda_devices,
+            patch("custom_components.bermuda.coordinator.er.async_entries_for_device", return_value=[mock_entity]),
         ):
             await BermudaDataUpdateCoordinator.async_cleanup_empty_bermuda_devices(coordinator)
 
@@ -1327,11 +1417,14 @@ class TestCleanupEmptyBermudaDevices:
 
         coordinator = self._make_coordinator()
         esphome_device = self._make_device_entry("dev1", {("esphome", "my-esp")})
-        coordinator.dr.devices.values.return_value = [esphome_device]
+        bermuda_devices = patch(
+            "custom_components.bermuda.coordinator.dr.async_entries_for_config_entry",
+            return_value=[esphome_device],
+        )
 
-        with patch(
-            "custom_components.bermuda.coordinator.er.async_entries_for_device",
-            return_value=[],
+        with (
+            bermuda_devices,
+            patch("custom_components.bermuda.coordinator.er.async_entries_for_device", return_value=[]),
         ):
             await BermudaDataUpdateCoordinator.async_cleanup_empty_bermuda_devices(coordinator)
 
@@ -1344,11 +1437,14 @@ class TestCleanupEmptyBermudaDevices:
 
         coordinator = self._make_coordinator()
         global_device = self._make_device_entry("dev1", {(DOMAIN, "BERMUDA_GLOBAL")})
-        coordinator.dr.devices.values.return_value = [global_device]
+        bermuda_devices = patch(
+            "custom_components.bermuda.coordinator.dr.async_entries_for_config_entry",
+            return_value=[global_device],
+        )
 
-        with patch(
-            "custom_components.bermuda.coordinator.er.async_entries_for_device",
-            return_value=[],
+        with (
+            bermuda_devices,
+            patch("custom_components.bermuda.coordinator.er.async_entries_for_device", return_value=[]),
         ):
             await BermudaDataUpdateCoordinator.async_cleanup_empty_bermuda_devices(coordinator)
 
